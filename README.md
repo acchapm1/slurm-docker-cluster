@@ -7,7 +7,7 @@ usage.
 
 ## 🏁 Quick Start
 
-**Requirements:** [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/)
+**Requirements:** [Docker](https://docs.docker.com/get-docker/), [Docker Compose](https://docs.docker.com/compose/install/), and [just](https://github.com/casey/just#installation) (a `Makefile` with the same targets is still included)
 
 ```bash
 git clone https://github.com/giovtorres/slurm-docker-cluster.git
@@ -19,10 +19,10 @@ docker pull giovtorres/slurm-docker-cluster:latest
 docker tag giovtorres/slurm-docker-cluster:latest slurm-docker-cluster:26.05.5
 
 # Option B: Build from source
-make build
+just build
 
 # Then, start the cluster
-make up
+just up
 ```
 
 **Supported Slurm versions:** 26.05, 25.11
@@ -56,7 +56,7 @@ make up
 
 ```bash
 # Access controller
-make shell
+just shell
 
 # Inside controller:
 sinfo                          # View cluster status
@@ -65,7 +65,7 @@ squeue                         # View queue
 sacct                          # View accounting
 
 # Or run example jobs
-make run-examples
+just run-examples
 ```
 
 ## 📈 Scaling
@@ -78,21 +78,21 @@ or down at any time without rebuilding.
 
 ```bash
 # Scale to 5 CPU workers (default is 2)
-make scale-cpu-workers N=5
+just scale-cpu-workers 5
 
 # Or set the default count in .env
 CPU_WORKER_COUNT=4
-make up
+just up
 ```
 
 ### Scale GPU Workers
 
 ```bash
 # Scale to 3 GPU workers (requires GPU_ENABLE=true)
-make scale-gpu-workers N=3
+just scale-gpu-workers 3
 ```
 
-Verify with `make status`.
+Verify with `just status`.
 
 ## 📊 Monitoring
 
@@ -122,7 +122,7 @@ Enable job completion monitoring and visualization:
 ELASTICSEARCH_HOST=http://elasticsearch:9200
 
 # 2. Start cluster (monitoring auto-enabled)
-make up
+just up
 
 # 3. Access Kibana at http://localhost:5601
 # After loading, click: Elasticsearch → Index Management → slurm → Discover index
@@ -131,7 +131,7 @@ make up
 docker exec elasticsearch curl -s "http://localhost:9200/slurm/_search?pretty"
 
 # Test monitoring
-make test-monitoring
+just test-monitoring
 ```
 
 **Indexed data:** Job ID, user, partition, state, times, nodes, exit code
@@ -145,19 +145,19 @@ Enable the [Open OnDemand](https://openondemand.org/) web portal for browser-bas
 OOD_ENABLE=true
 
 # Build and start (OOD profile auto-enabled)
-make build
-make up
+just build
+just up
 
 # Access at http://localhost:8080
 # Login: ood@localhost / password
 
 # Test OOD integration
-make test-ondemand
+just test-ondemand
 ```
 
 OOD connects to the Slurm cluster as the `ood` user and shares a home directory
 across compute nodes for job I/O. OOD config files live in `ood/`.Changes
-require `make rebuild`.
+require `just rebuild`.
 
 > **Note:** This setup uses Dex with a static password for development
 > purposes. See the [OOD authentication docs](https://osc.github.io/ood-documentation/latest/authentication/dex.html).
@@ -180,23 +180,23 @@ BUILDER_BASE=nvidia/cuda:13.1.1-devel-rockylinux9
 RUNTIME_BASE=nvidia/cuda:13.1.1-base-rockylinux9
 
 # 3. Build with GPU support
-make rebuild
+just rebuild
 
 # 4. Verify GPU detection
 docker exec g1 nvidia-smi
 
 # Test GPU functionality
-make test-gpu
+just test-gpu
 ```
 
-> **Note:** GPU testing is not included in CI (GitHub-hosted runners have no GPUs). Run `make test-gpu` manually on a host with an NVIDIA GPU and `nvidia-container-toolkit` installed.
+> **Note:** GPU testing is not included in CI (GitHub-hosted runners have no GPUs). Run `just test-gpu` manually on a host with an NVIDIA GPU and `nvidia-container-toolkit` installed.
 
 ## 📦 Software Installation
 
 [Spack](https://spack.io) is included in the image and integrates with [Lmod](https://lmod.readthedocs.io) so installed packages appear immediately as modules. All nodes share the same Spack and module tree.
 
 ```bash
-make shell
+just shell
 
 spack install python@3.14
 module avail
@@ -220,13 +220,13 @@ module avail
 
 ## 🔄 Cluster Management
 
-Run `make` to see all available commands. Common ones:
+Run `just` to see all available commands. Common ones:
 
 ```bash
-make down     # Stop cluster (keeps data)
-make clean    # Remove all containers and volumes
-make rebuild  # Clean, rebuild, and restart
-make logs     # View container logs
+just down     # Stop cluster (keeps data)
+just clean    # Remove all containers and volumes
+just rebuild  # Clean, rebuild, and restart
+just logs     # View container logs
 ```
 
 ## 🐳 Docker Hub
@@ -250,10 +250,10 @@ docker pull giovtorres/slurm-docker-cluster:26.05.5-gpu-2.1.0
 ### Version Management
 
 ```bash
-make set-version VER=25.11.8   # Switch Slurm version
-make version                   # Show current version
-make build-all                 # Build all supported versions
-make test-all                  # Test all versions
+just set-version 25.11.8 # Switch Slurm version
+just version               # Show current version
+just build-all             # Build all supported versions
+just test-all              # Test all versions
 ```
 
 ### Configuration Updates
@@ -261,14 +261,14 @@ make test-all                  # Test all versions
 ```bash
 # Live edit (persists across restarts)
 docker exec -it slurmctld vi /etc/slurm/slurm.conf
-make reload-slurm
+just reload-slurm
 
 # Push local changes
 vi config/26.05/slurm.conf
-make update-slurm FILES="slurm.conf"
+just update-slurm slurm.conf
 
 # Permanent changes
-make rebuild
+just rebuild
 ```
 
 ### Multi-Architecture Builds
@@ -286,7 +286,7 @@ Slurm's NVIDIA GPU autodetection doesn't currently work in WSL. To workaround th
 
 ## 📚 Documentation
 
-- **Commands:** Run `make help` for all available commands
+- **Commands:** Run `just` to list all available commands
 - **Examples:** Job scripts in `examples/` directory
 
 ## 🤝 Contributing

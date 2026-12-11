@@ -56,6 +56,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Install just
+        uses: extractions/setup-just@v3
+
       - name: Configure cluster - Slurm ${{ matrix.slurm_version }} (${{ matrix.arch }}) - ${{ matrix.monitoring }}
         run: |
           echo "SLURM_VERSION=${{ matrix.slurm_version }}" > .env
@@ -68,11 +71,11 @@ jobs:
           cat .env
 
       - name: Build cluster
-        run: make build
+        run: just build
 
       - name: Start cluster
         run: |
-          make up
+          just up
           echo "Waiting for services to start..."
           sleep 15
 
@@ -137,7 +140,7 @@ jobs:
           echo "Kibana is healthy"
 
       - name: Show cluster status
-        run: make status
+        run: just status
 
       - name: Show monitoring status
         if: matrix.monitoring == 'monitoring-enabled'
@@ -149,19 +152,19 @@ jobs:
           docker exec kibana curl -s "http://localhost:5601/api/status" | head -20
 
       - name: Run test suite
-        run: make test
+        run: just test
 
       - name: Run monitoring test suite
         if: matrix.monitoring == 'monitoring-enabled'
-        run: make test-monitoring
+        run: just test-monitoring
 
       - name: Show logs on failure
         if: failure()
-        run: make logs
+        run: just logs
 
       - name: Cleanup
         if: always()
-        run: make clean
+        run: just clean
 
   test-ondemand:
     runs-on: ubuntu-latest
@@ -170,6 +173,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Install just
+        uses: extractions/setup-just@v3
+
       - name: Configure cluster with OOD
         run: |
           echo "SLURM_VERSION=$(grep '^SLURM_VERSION=' .env.example | cut -d= -f2)" > .env
@@ -177,11 +183,11 @@ jobs:
           cat .env
 
       - name: Build cluster and OOD image
-        run: make build
+        run: just build
 
       - name: Start cluster with OOD
         run: |
-          make up
+          just up
           echo "Waiting for services to start..."
           sleep 15
 
@@ -227,13 +233,13 @@ jobs:
           echo "Open OnDemand is healthy"
 
       - name: Show cluster status
-        run: make status
+        run: just status
 
       - name: Run core test suite
-        run: make test
+        run: just test
 
       - name: Run OOD test suite
-        run: make test-ondemand
+        run: just test-ondemand
 
       - name: Show logs on failure
         if: failure()
@@ -241,4 +247,4 @@ jobs:
 
       - name: Cleanup
         if: always()
-        run: make clean
+        run: just clean

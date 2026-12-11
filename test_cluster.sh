@@ -409,7 +409,7 @@ test_scale_down() {
         sleep 1
     done
 
-    # Clean up stale nodes (mirrors Makefile scale-cpu-workers logic)
+    # Clean up stale nodes (mirrors justfile scale-cpu-workers logic)
     LIVE_NODES=$(docker compose ps cpu-worker -q 2>/dev/null \
         | while read cid; do
             docker exec "$cid" hostname 2>/dev/null
