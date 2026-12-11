@@ -21,6 +21,12 @@ supported_versions := `grep '^SUPPORTED_VERSIONS=' .env.example | cut -d= -f2 | 
 # Default Slurm version
 default_version := `grep '^SLURM_VERSION=' .env.example | cut -d= -f2`
 
+# CPU workers started by `up` (default from .env.example, override in .env)
+cpu_workers := env("CPU_WORKER_COUNT", `grep '^CPU_WORKER_COUNT=' .env.example | cut -d= -f2`)
+
+# Seconds to wait for nodes to register before giving up
+ready_timeout := "120"
+
 # Compose profiles are auto-enabled from .env, same as the Makefile
 profiles := (if env("ELASTICSEARCH_HOST", "") != "" { "--profile monitoring " } else { "" }) + (if env("GPU_ENABLE", "") == "true" { "--profile gpu " } else { "" }) + (if env("OOD_ENABLE", "") == "true" { "--profile ondemand " } else { "" })
 
@@ -67,10 +73,21 @@ _scale service prefix extra_profile n:
   #!/usr/bin/env bash
   set -euo pipefail
   {{compose}} {{extra_profile}}{{profiles}} up -d --scale {{service}}={{n}} --no-recreate
-  echo "Waiting for dynamic workers to register..."
-  sleep 10
-  live=$({{compose}} {{extra_profile}}{{profiles}} ps {{service}} -q 2>/dev/null \
-    | while read -r cid; do docker exec "$cid" hostname 2>/dev/null; done | sort)
+  echo "Waiting for {{n}} {{service}}(s) to take their node names..."
+  # Containers rename themselves ({{prefix}}N) in the entrypoint, so wait for that first.
+  deadline=$((SECONDS + {{ready_timeout}}))
+  while :; do
+    live=$({{compose}} {{extra_profile}}{{profiles}} ps {{service}} -q 2>/dev/null \
+      | while read -r cid; do docker exec "$cid" hostname 2>/dev/null; done | sort)
+    named=$(grep -c -E '^{{prefix}}[0-9]+$' <<<"$live" || true)
+    [ "$named" -eq {{n}} ] && break
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "Warning: only $named of {{n}} workers named after {{ready_timeout}}s" >&2
+      break
+    fi
+    sleep 2
+  done
+  just _wait-nodes "$(tr '\n' ' ' <<<"$live")" || echo "Warning: continuing with nodes not yet ready" >&2
   registered=$(docker exec slurmctld scontrol show nodes 2>/dev/null \
     | grep -o 'NodeName={{prefix}}[0-9]*' | cut -d= -f2 | sort || true)
   stale=$(comm -23 <(echo "$registered") <(echo "$live") | paste -sd, -)
@@ -189,8 +206,8 @@ test-version ver: (_check-version ver)
   @just clean
   @echo "Starting cluster with Slurm {{ver}}..."
   {{compose}} up -d
-  @echo "Waiting for services to start and auto-register..."
-  @sleep 20
+  @echo "Waiting for {{cpu_workers}} CPU node(s) to register..."
+  @just _wait-nodes "$(seq -f 'c%g' 1 {{cpu_workers}})"
   @echo "Running test suite..."
   ./test_cluster.sh
   @echo ""
@@ -206,6 +223,30 @@ test-all:
     just test-version "$v"
   done
   printf '\n========================================\n✓ All version tests passed!\n========================================\n'
+
+# Poll slurmctld until every named node is up (usage: just _wait-nodes "c1 c2" [secs])
+[private]
+_wait-nodes names secs=ready_timeout:
+  #!/usr/bin/env bash
+  set -uo pipefail
+  [ -z "{{names}}" ] && exit 0
+  want=$(printf '%s\n' {{names}} | sort -u)
+  deadline=$((SECONDS + {{secs}}))
+  while :; do
+    # %t is the compact state; a trailing * means slurmctld cannot reach the node.
+    ready=$(docker exec slurmctld sinfo -h -N -o '%N %t' 2>/dev/null \
+      | awk '$2 ~ /^(idle|mix|alloc|comp)$/ {print $1}' | sort -u)
+    missing=$(comm -23 <(echo "$want") <(echo "$ready") | paste -sd' ' -)
+    if [ -z "$missing" ]; then
+      echo "✓ Nodes ready: $(echo $want)"
+      exit 0
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "Error: nodes not ready after {{secs}}s: $missing" >&2
+      exit 1
+    fi
+    sleep 2
+  done
 
 # Fail unless ver is one of supported_versions
 [private]
