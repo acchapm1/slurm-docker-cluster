@@ -47,7 +47,7 @@ check_gpu_enabled() {
         echo "To enable GPU support:"
         echo "  1. Add 'GPU_ENABLE=true' to .env"
         echo "  2. Ensure nvidia-container-toolkit is installed on host"
-        echo "  3. Run: make rebuild"
+        echo "  3. Run: just rebuild"
         return 1
     fi
 
@@ -74,7 +74,7 @@ check_gpu_worker_running() {
 
     if [[ -z "$gpu_worker" ]]; then
         log_error "No gpu-worker containers running"
-        echo "Start GPU workers with: make up (with GPU_ENABLE=true in .env)"
+        echo "Start GPU workers with: just up (with GPU_ENABLE=true in .env)"
         return 1
     fi
 
