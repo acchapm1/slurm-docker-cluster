@@ -98,6 +98,10 @@ jobs:
 logs:
   {{compose}} logs -f
 
+# Dump all container logs once without following (for CI failure output)
+logs-dump:
+  {{compose}} logs --no-color
+
 # Show slurmctld logs (follows)
 logs-slurmctld:
   {{compose}} logs -f slurmctld

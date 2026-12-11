@@ -160,7 +160,7 @@ jobs:
 
       - name: Show logs on failure
         if: failure()
-        run: just logs
+        run: just logs-dump
 
       - name: Cleanup
         if: always()
