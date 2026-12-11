@@ -9,10 +9,16 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # Load .env so ELASTICSEARCH_HOST / GPU_ENABLE / OOD_ENABLE are visible below.
 set dotenv-load := true
 
-# Slurm versions covered by build-all / test-all (keep in sync with CI matrix)
-supported_versions := "25.11.8 26.05.5"
+# All defaults live in .env.example (the one file to edit). A local .env only
+# holds overrides, and a shell variable beats both: SLURM_VERSION=25.11.8 just build
+#
+# Compose reads .env.example first, then .env on top, so no default is repeated here.
+compose := "docker compose --env-file .env.example " + (if path_exists(".env") == "true" { "--env-file .env " } else { "" })
 
-# Default version comes from .env.example (source of truth)
+# Versions covered by build-all / test-all (SUPPORTED_VERSIONS in .env.example, comma-separated)
+supported_versions := `grep '^SUPPORTED_VERSIONS=' .env.example | cut -d= -f2 | tr , ' '`
+
+# Default Slurm version
 default_version := `grep '^SLURM_VERSION=' .env.example | cut -d= -f2`
 
 # Compose profiles are auto-enabled from .env, same as the Makefile
@@ -26,23 +32,23 @@ default:
 
 # Build Docker images
 build:
-  docker compose --progress plain build
+  {{compose}} --progress plain build
 
 # Build Docker images without cache
 build-no-cache:
-  docker compose --progress plain build --no-cache
+  {{compose}} --progress plain build --no-cache
 
 # Start containers (profiles auto-enabled from .env)
 up:
-  docker compose {{profiles}} up -d
+  {{compose}} {{profiles}} up -d
 
 # Stop containers
 down:
-  docker compose {{profiles}} down
+  {{compose}} {{profiles}} down
 
 # Remove containers and volumes
 clean:
-  docker compose {{profiles}} down -v
+  {{compose}} {{profiles}} down -v
 
 # Clean, rebuild, start, and show status
 rebuild: clean build up status
@@ -60,10 +66,10 @@ scale-gpu-workers n:
 _scale service prefix extra_profile n:
   #!/usr/bin/env bash
   set -euo pipefail
-  docker compose {{extra_profile}}{{profiles}} up -d --scale {{service}}={{n}} --no-recreate
+  {{compose}} {{extra_profile}}{{profiles}} up -d --scale {{service}}={{n}} --no-recreate
   echo "Waiting for dynamic workers to register..."
   sleep 10
-  live=$(docker compose {{extra_profile}}{{profiles}} ps {{service}} -q 2>/dev/null \
+  live=$({{compose}} {{extra_profile}}{{profiles}} ps {{service}} -q 2>/dev/null \
     | while read -r cid; do docker exec "$cid" hostname 2>/dev/null; done | sort)
   registered=$(docker exec slurmctld scontrol show nodes 2>/dev/null \
     | grep -o 'NodeName={{prefix}}[0-9]*' | cut -d= -f2 | sort || true)
@@ -79,7 +85,7 @@ _scale service prefix extra_profile n:
 # Show cluster status
 status:
   @echo "=== Containers ==="
-  @docker compose ps
+  @{{compose}} ps
   @echo ""
   @echo "=== Cluster ==="
   @docker exec slurmctld sinfo 2>/dev/null || echo "Not ready"
@@ -90,15 +96,15 @@ jobs:
 
 # Show all container logs (follows)
 logs:
-  docker compose logs -f
+  {{compose}} logs -f
 
 # Show slurmctld logs (follows)
 logs-slurmctld:
-  docker compose logs -f slurmctld
+  {{compose}} logs -f slurmctld
 
 # Show slurmdbd logs (follows)
 logs-slurmdbd:
-  docker compose logs -f slurmdbd
+  {{compose}} logs -f slurmdbd
 
 # Open a shell in slurmctld
 shell:
@@ -166,7 +172,7 @@ build-all:
   echo "Building all supported Slurm versions..."
   for v in {{supported_versions}}; do
     printf '\n========================================\nBuilding Slurm %s\n========================================\n' "$v"
-    SLURM_VERSION=$v docker compose build
+    SLURM_VERSION=$v {{compose}} build
     echo "✓ Built slurm-docker-cluster:$v"
   done
   printf '\n========================================\n✓ All versions built successfully\n========================================\n'
@@ -178,7 +184,7 @@ test-version ver: (_check-version ver)
   @just _write-version {{ver}}
   @just clean
   @echo "Starting cluster with Slurm {{ver}}..."
-  docker compose up -d
+  {{compose}} up -d
   @echo "Waiting for services to start and auto-register..."
   @sleep 20
   @echo "Running test suite..."
