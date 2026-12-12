@@ -87,7 +87,7 @@ _scale service prefix extra_profile n:
     fi
     sleep 2
   done
-  just _wait-nodes "$(tr '\n' ' ' <<<"$live")" || echo "Warning: continuing with nodes not yet ready" >&2
+  just _wait-nodes "$live" || echo "Warning: continuing with nodes not yet ready" >&2
   registered=$(docker exec slurmctld scontrol show nodes 2>/dev/null \
     | grep -o 'NodeName={{prefix}}[0-9]*' | cut -d= -f2 | sort || true)
   stale=$(comm -23 <(echo "$registered") <(echo "$live") | paste -sd, -)
@@ -229,8 +229,10 @@ test-all:
 _wait-nodes names secs=ready_timeout:
   #!/usr/bin/env bash
   set -uo pipefail
-  [ -z "{{names}}" ] && exit 0
-  want=$(printf '%s\n' {{names}} | sort -u)
+  # Callers may pass newline-separated names (e.g. from seq); join them so the
+  # value stays on one line when just pastes it into this script.
+  [ -z "{{replace(names, "\n", " ")}}" ] && exit 0
+  want=$(printf '%s\n' {{replace(names, "\n", " ")}} | sort -u)
   deadline=$((SECONDS + {{secs}}))
   while :; do
     # %t is the compact state; a trailing * means slurmctld cannot reach the node.
@@ -256,11 +258,13 @@ _check-version ver:
   echo "Error: unsupported version '{{ver}}'. Supported: {{supported_versions}}" >&2
   exit 1
 
-# Set SLURM_VERSION in .env in place, creating the file if needed
+# Set SLURM_VERSION in .env in place. A new .env is seeded from .env.example so
+# COMPOSE_PROJECT_NAME and friends exist (bare `docker compose` in test scripts needs them).
 [private]
 _write-version ver:
   #!/usr/bin/env bash
   set -euo pipefail
+  [ -f .env ] || cp .env.example .env
   if [ -f .env ] && grep -q '^SLURM_VERSION=' .env; then
     sed -i.bak 's/^SLURM_VERSION=.*/SLURM_VERSION={{ver}}/' .env && rm -f .env.bak
   else
