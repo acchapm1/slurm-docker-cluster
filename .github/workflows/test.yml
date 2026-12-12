@@ -7,6 +7,11 @@ on:
     branches: [ main ]
   workflow_dispatch:  # Allow manual trigger
 
+# A newer push to the same PR cancels the superseded run; main runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-gpu:
     runs-on: ubuntu-latest
@@ -61,7 +66,8 @@ jobs:
 
       - name: Configure cluster - Slurm ${{ matrix.slurm_version }} (${{ matrix.arch }}) - ${{ matrix.monitoring }}
         run: |
-          echo "SLURM_VERSION=${{ matrix.slurm_version }}" > .env
+          cp .env.example .env
+          sed -i "s/^SLURM_VERSION=.*/SLURM_VERSION=${{ matrix.slurm_version }}/" .env
           if [ "${{ matrix.monitoring }}" == "monitoring-enabled" ]; then
             echo "ELASTICSEARCH_HOST=http://elasticsearch:9200" >> .env
             echo "✓ Monitoring ENABLED"
@@ -178,7 +184,7 @@ jobs:
 
       - name: Configure cluster with OOD
         run: |
-          echo "SLURM_VERSION=$(grep '^SLURM_VERSION=' .env.example | cut -d= -f2)" > .env
+          cp .env.example .env
           echo "OOD_ENABLE=true" >> .env
           cat .env
 
