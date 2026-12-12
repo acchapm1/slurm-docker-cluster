@@ -7,12 +7,17 @@ usage.
 
 ## 🏁 Quick Start
 
-**Requirements:** [Docker](https://docs.docker.com/get-docker/), [Docker Compose](https://docs.docker.com/compose/install/), and [just](https://github.com/casey/just#installation) (a `Makefile` with the same targets is still included)
+**Requirements:**
+
+- [Docker](https://docs.docker.com/get-docker/) with the Compose plugin (`docker compose`) and BuildKit (`docker buildx`)
+- [just](https://github.com/casey/just#installation), the task runner used for every command below (a `Makefile` with the same targets is still included)
 
 ```bash
-git clone https://github.com/giovtorres/slurm-docker-cluster.git
+git clone https://github.com/acchapm1/slurm-docker-cluster.git
 cd slurm-docker-cluster
-cp .env.example .env    # optional: edit to change version, enable GPU, etc.
+# No setup needed: defaults come from .env.example. To override one, create a
+# .env containing just that line, e.g. echo "CPU_WORKER_COUNT=4" > .env
+# (see "Configuration" below).
 
 # Option A: Pull pre-built image from Docker Hub (fastest)
 docker pull giovtorres/slurm-docker-cluster:latest
@@ -28,6 +33,25 @@ just up
 **Supported Slurm versions:** 26.05, 25.11
 
 **Supported architectures (auto-detected):** AMD64, ARM64
+
+### macOS (Colima)
+
+Docker Desktop is not required. [Colima](https://github.com/abiosoft/colima) provides the Docker daemon:
+
+```bash
+brew install colima docker docker-compose docker-buildx just
+colima start --cpu 4 --memory 8 --disk 60   # the Slurm source build is heavy
+```
+
+Homebrew's `docker` formula is only the CLI, so Docker must be told where the
+Compose and Buildx plugins live. Add this to `~/.docker/config.json`:
+
+```json
+"cliPluginsExtraDirs": ["/opt/homebrew/lib/docker/cli-plugins"]
+```
+
+If image pulls fail with `docker-credential-desktop not found`, remove the
+leftover `"credsStore": "desktop"` line from the same file.
 
 ## 📦 What's Included
 
@@ -51,6 +75,42 @@ just up
 - Database (`var_lib_mysql`)
 - Authentication (`etc_munge`)
 - OOD user home (`home_ood`)
+- Extra Lmod modulefiles (`opt_modulefiles`) and Spack installs/modules (`spack_root`)
+- Elasticsearch data (`elasticsearch_data`, monitoring profile only)
+
+## 🔧 Configuration
+
+**`.env.example` is the one file to edit for defaults.** It holds the Slurm
+version, the list of supported versions, tool versions, credentials, worker
+counts, and the optional-feature switches. A local `.env` (git-ignored) only
+needs the lines you want to change. Precedence, highest first:
+
+1. A shell variable for one command: `SLURM_VERSION=25.11.8 just build`
+2. `.env`
+3. `.env.example`
+
+The `just` recipes pass both files to Compose, so nothing is repeated in the
+justfile. Common settings:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SLURM_VERSION` | `26.05.5` | Slurm release to build and run |
+| `SUPPORTED_VERSIONS` | `25.11.8,26.05.5` | Versions used by `just build-all` and `just test-all` |
+| `CPU_WORKER_COUNT` | `2` | CPU workers started by `just up` |
+| `ELASTICSEARCH_HOST` | unset | Set to enable the monitoring profile |
+| `OOD_ENABLE` / `OOD_PORT` | unset / `8080` | Enable Open OnDemand |
+| `GPU_ENABLE` / `GPU_WORKER_COUNT` | unset | Enable NVIDIA GPU workers |
+| `SSH_ENABLE` / `SSH_PORT` | `false` / `3022` | SSH into slurmctld with your authorized keys |
+| `IS_WSL` | unset | Disable GPU autodetection on WSL |
+
+Compose profiles (`monitoring`, `gpu`, `ondemand`) are switched on
+automatically by `just up` from those variables, so use `just` rather than
+bare `docker compose`. `docker-compose.yml` has its own fallback defaults for
+the same variables, which only apply if you run Compose directly.
+
+`just set-version 25.11.8` changes only the `SLURM_VERSION` line in `.env`
+(creating `.env` from `.env.example` if it does not exist) and rejects versions
+not listed in `SUPPORTED_VERSIONS`.
 
 ## 🖥️ Using the Cluster
 
@@ -92,7 +152,10 @@ just up
 just scale-gpu-workers 3
 ```
 
-Verify with `just status`.
+The scale recipes wait for the new workers to take their node names and reach
+an up state (up to 120 seconds) instead of sleeping for a fixed time, then
+remove stale nodes left behind by workers that were scaled away. Verify with
+`just status`.
 
 ## 📊 Monitoring
 
@@ -156,7 +219,7 @@ just test-ondemand
 ```
 
 OOD connects to the Slurm cluster as the `ood` user and shares a home directory
-across compute nodes for job I/O. OOD config files live in `ood/`.Changes
+across compute nodes for job I/O. OOD config files live in `ood/`. Changes
 require `just rebuild`.
 
 > **Note:** This setup uses Dex with a static password for development
@@ -220,18 +283,44 @@ module avail
 
 ## 🔄 Cluster Management
 
-Run `just` to see all available commands. Common ones:
+Run `just` to list every recipe. Arguments are positional
+(`just scale-cpu-workers 4`, not `N=4`).
+
+| Task | Recipes |
+| --- | --- |
+| Lifecycle | `build`, `build-no-cache`, `up`, `down` (keeps data), `clean` (removes volumes), `rebuild` |
+| Inspect | `status`, `jobs`, `shell` (into slurmctld), `logs`, `logs-slurmctld`, `logs-slurmdbd`, `logs-dump` (print once, no follow) |
+| Scale | `scale-cpu-workers N`, `scale-gpu-workers N` |
+| Config | `update-slurm FILE...` (push `config/` into the running cluster), `reload-slurm` |
+| Jobs | `quick-test`, `run-examples` (interactive menu) |
+| Versions | `version`, `set-version VER`, `build-all`, `test-all`, `test-version VER` |
+| Tests | `test`, `test-monitoring`, `test-gpu`, `test-ondemand` |
+
+The `Makefile` provides the same targets with `make VAR=value` arguments.
+
+## ✅ Testing and CI
+
+The test scripts (`test_cluster.sh` and friends) are bash suites that run
+against a live cluster:
 
 ```bash
-just down     # Stop cluster (keeps data)
-just clean    # Remove all containers and volumes
-just rebuild  # Clean, rebuild, and restart
-just logs     # View container logs
+just up && just test     # daemons, accounting, scaling, REST API, JWT, Lmod, Spack
+just test-version 25.11.8  # sets the version, starts a clean cluster, tests, and cleans up
+just test-all            # every version in SUPPORTED_VERSIONS
 ```
+
+GitHub Actions (`.github/workflows/test.yml`) runs on every pull request to
+`main` and every push to `main`. It builds the GPU image, then builds and tests
+the cluster for each supported Slurm version on amd64 (latest version also on
+arm64), with and without monitoring, plus an Open OnDemand job. Each CI job
+creates `.env` from `.env.example`, so it uses the same defaults as a local
+checkout. A new push to a pull request cancels that PR's previous run.
+Images are only pushed to Docker Hub when a release is published
+(`publish.yml`).
 
 ## 🐳 Docker Hub
 
-Pre-built multi-arch images (amd64 + arm64) are published on each [GitHub release](https://github.com/giovtorres/slurm-docker-cluster/releases):
+The upstream project publishes pre-built multi-arch images (amd64 + arm64) on each [GitHub release](https://github.com/giovtorres/slurm-docker-cluster/releases). This fork builds from source with `just build`:
 
 ```bash
 # CPU images
@@ -250,11 +339,19 @@ docker pull giovtorres/slurm-docker-cluster:26.05.5-gpu-2.1.0
 ### Version Management
 
 ```bash
-just set-version 25.11.8 # Switch Slurm version
+just set-version 25.11.8   # Switch Slurm version (edits only SLURM_VERSION in .env)
+just rebuild               # Rebuild and restart on that version
 just version               # Show current version
-just build-all             # Build all supported versions
-just test-all              # Test all versions
+just build-all             # Build every version in SUPPORTED_VERSIONS
+just test-all              # Test every version in SUPPORTED_VERSIONS
+SLURM_VERSION=25.11.8 just build   # One-off, without touching .env
 ```
+
+To add or bump a version, update `SLURM_VERSION` and `SUPPORTED_VERSIONS` in
+`.env.example`, add a `config/<major.minor>/slurm.conf` for a new minor
+release, and update the CI matrix in `.github/workflows/test.yml`. A few
+fallback defaults elsewhere also repeat the version (`docker-compose.yml`, the
+`Makefile`); `CLAUDE.md` lists them.
 
 ### Configuration Updates
 
