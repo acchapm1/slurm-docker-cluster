@@ -3,10 +3,13 @@
 # Default target
 .DEFAULT_GOAL := help
 
-# Supported Slurm versions
-SUPPORTED_VERSIONS := 25.11.8 26.05.5
-# Read default version from .env.example (source of truth)
+# Defaults come from .env.example (source of truth)
 DEFAULT_VERSION := $(shell grep '^SLURM_VERSION=' .env.example | cut -d= -f2)
+SUPPORTED_VERSIONS := $(shell grep '^SUPPORTED_VERSIONS=' .env.example | cut -d= -f2 | tr , ' ')
+
+# Compose reads .env.example first, then .env on top (exported so scripts match)
+comma := ,
+export COMPOSE_ENV_FILES := .env.example$(if $(wildcard .env),$(comma).env)
 
 # Auto-detect profiles based on .env configuration
 ELASTICSEARCH_HOST := $(shell grep -E '^ELASTICSEARCH_HOST=' .env 2>/dev/null | cut -d= -f2)

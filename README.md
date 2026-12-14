@@ -21,7 +21,7 @@ cd slurm-docker-cluster
 
 # Option A: Pull pre-built image from Docker Hub (fastest)
 docker pull giovtorres/slurm-docker-cluster:latest
-docker tag giovtorres/slurm-docker-cluster:latest slurm-docker-cluster:26.05.5
+docker tag giovtorres/slurm-docker-cluster:latest slurm-docker-cluster:<SLURM_VERSION>   # default from .env.example
 
 # Option B: Build from source
 just build
@@ -30,7 +30,7 @@ just build
 just up
 ```
 
-**Supported Slurm versions:** 26.05, 25.11
+**Supported Slurm versions:** listed in `SUPPORTED_VERSIONS` in `.env.example`
 
 **Supported architectures (auto-detected):** AMD64, ARM64
 
@@ -89,13 +89,16 @@ needs the lines you want to change. Precedence, highest first:
 2. `.env`
 3. `.env.example`
 
-The `just` recipes pass both files to Compose, so nothing is repeated in the
-justfile. Common settings:
+`just` and `make` export `COMPOSE_ENV_FILES=.env.example[,.env]`, so every
+`docker compose` call (including the ones inside the test scripts) reads both
+files and nothing is repeated in the justfile, Makefile, or `docker-compose.yml`.
+CI reads the same file. Common settings:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SLURM_VERSION` | `26.05.5` | Slurm release to build and run |
-| `SUPPORTED_VERSIONS` | `25.11.8,26.05.5` | Versions used by `just build-all` and `just test-all` |
+| `SLURM_VERSION` | see `.env.example` | Slurm release to build and run |
+| `SUPPORTED_VERSIONS` | see `.env.example` | Comma-separated versions used by `just build-all`, `just test-all`, and the CI matrix |
+| `LMOD_VERSION` / `SPACK_VERSION` | see `.env.example` | Lmod and Spack releases baked into the image |
 | `CPU_WORKER_COUNT` | `2` | CPU workers started by `just up` |
 | `ELASTICSEARCH_HOST` | unset | Set to enable the monitoring profile |
 | `OOD_ENABLE` / `OOD_PORT` | unset / `8080` | Enable Open OnDemand |
@@ -105,8 +108,9 @@ justfile. Common settings:
 
 Compose profiles (`monitoring`, `gpu`, `ondemand`) are switched on
 automatically by `just up` from those variables, so use `just` rather than
-bare `docker compose`. `docker-compose.yml` has its own fallback defaults for
-the same variables, which only apply if you run Compose directly.
+bare `docker compose`. `docker-compose.yml` has no fallback values for the
+versions: running bare `docker compose` without `COMPOSE_ENV_FILES=.env.example`
+stops with a message telling you where the defaults live.
 
 `just set-version 25.11.8` changes only the `SLURM_VERSION` line in `.env`
 (creating `.env` from `.env.example` if it does not exist) and rejects versions
@@ -348,10 +352,10 @@ SLURM_VERSION=25.11.8 just build   # One-off, without touching .env
 ```
 
 To add or bump a version, update `SLURM_VERSION` and `SUPPORTED_VERSIONS` in
-`.env.example`, add a `config/<major.minor>/slurm.conf` for a new minor
-release, and update the CI matrix in `.github/workflows/test.yml`. A few
-fallback defaults elsewhere also repeat the version (`docker-compose.yml`, the
-`Makefile`); `CLAUDE.md` lists them.
+`.env.example` and, for a new minor release, add
+`config/<major.minor>/slurm.conf`. The justfile, Makefile, Compose file, and CI
+(test matrix and image publishing) all read `.env.example`, so nothing else
+needs editing.
 
 ### Configuration Updates
 
@@ -371,10 +375,11 @@ just rebuild
 ### Multi-Architecture Builds
 
 ```bash
-# Cross-platform build (uses QEMU emulation)
+# Cross-platform build (uses QEMU emulation); versions come from .env.example
+set -a; source .env.example; set +a
 docker buildx build --platform linux/arm64 \
-  --build-arg SLURM_VERSION=26.05.5 \
-  --load -t slurm-docker-cluster:26.05.5 .
+  --build-arg SLURM_VERSION --build-arg LMOD_VERSION --build-arg SPACK_VERSION \
+  --load -t slurm-docker-cluster:$SLURM_VERSION .
 ```
 
 ### Windows subsystem for Linux

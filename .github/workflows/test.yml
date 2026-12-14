@@ -23,6 +23,8 @@ jobs:
         id: config
         run: |
           echo "slurm_version=$(grep '^SLURM_VERSION=' .env.example | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          echo "lmod_version=$(grep '^LMOD_VERSION=' .env.example | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          echo "spack_version=$(grep '^SPACK_VERSION=' .env.example | cut -d= -f2)" >> "$GITHUB_OUTPUT"
           echo "builder_base=$(grep '#BUILDER_BASE=.*nvidia' .env.example | sed 's/^#//' | cut -d= -f2)" >> "$GITHUB_OUTPUT"
           echo "runtime_base=$(grep '#RUNTIME_BASE=.*nvidia' .env.example | sed 's/^#//' | cut -d= -f2)" >> "$GITHUB_OUTPUT"
 
@@ -30,32 +32,45 @@ jobs:
         run: |
           docker build \
             --build-arg SLURM_VERSION=${{ steps.config.outputs.slurm_version }} \
+            --build-arg LMOD_VERSION=${{ steps.config.outputs.lmod_version }} \
+            --build-arg SPACK_VERSION=${{ steps.config.outputs.spack_version }} \
             --build-arg GPU_ENABLE=true \
             --build-arg BUILDER_BASE=${{ steps.config.outputs.builder_base }} \
             --build-arg RUNTIME_BASE=${{ steps.config.outputs.runtime_base }} \
             .
 
+  # The version matrix comes from .env.example: every entry in SUPPORTED_VERSIONS
+  # runs on amd64, and the default SLURM_VERSION also runs on arm64.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build test matrix from .env.example
+        id: matrix
+        run: |
+          supported=$(grep '^SUPPORTED_VERSIONS=' .env.example | cut -d= -f2)
+          latest=$(grep '^SLURM_VERSION=' .env.example | cut -d= -f2)
+          matrix=$(jq -cn --arg supported "$supported" --arg latest "$latest" '
+            ["monitoring-disabled", "monitoring-enabled"] as $monitoring
+            | { include: (
+                [ ($supported | split(",")[]) as $v | $monitoring[] as $m
+                  | { slurm_version: $v, runner: "ubuntu-latest", arch: "amd64", monitoring: $m } ]
+                + [ $monitoring[] as $m
+                  | { slurm_version: $latest, runner: "ubuntu-24.04-arm", arch: "arm64", monitoring: $m } ]
+              ) }')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix" | jq .
+
   test-cluster:
+    needs: versions
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false  # Allow all matrix jobs to complete independently
-      matrix:
-        # All versions on amd64, latest only on arm64
-        slurm_version: ['26.05.5', '25.11.8']
-        runner: ['ubuntu-latest']
-        monitoring: ['monitoring-disabled', 'monitoring-enabled']
-        include:
-          - runner: ubuntu-latest
-            arch: amd64
-          - slurm_version: '26.05.5'
-            runner: ubuntu-24.04-arm
-            arch: arm64
-            monitoring: monitoring-disabled
-          - slurm_version: '26.05.5'
-            runner: ubuntu-24.04-arm
-            arch: arm64
-            monitoring: monitoring-enabled
+      matrix: ${{ fromJSON(needs.versions.outputs.matrix) }}
 
     steps:
       - name: Checkout code

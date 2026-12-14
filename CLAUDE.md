@@ -29,7 +29,7 @@ There is no single-test runner: the `test_*.sh` scripts are monolithic bash suit
 
 ## Where defaults live
 
-`.env.example` is the one file to edit for defaults (`SLURM_VERSION`, `SUPPORTED_VERSIONS`, `LMOD_VERSION`, `SPACK_VERSION`, base images, worker counts). The justfile passes `--env-file .env.example [--env-file .env]` to compose, so precedence is shell env > `.env` > `.env.example`, and the justfile repeats no defaults. The `${VAR:-default}` fallbacks in `docker-compose.yml`, the `Makefile` (`SUPPORTED_VERSIONS`), and the CI matrix still duplicate the version numbers and must be updated by hand.
+`.env.example` is the one file to edit for defaults (`SLURM_VERSION`, `SUPPORTED_VERSIONS`, `LMOD_VERSION`, `SPACK_VERSION`, base images, worker counts). The justfile and Makefile export `COMPOSE_ENV_FILES=.env.example[,.env]`, so every `docker compose` call (including bare ones inside `test_*.sh`) gets precedence shell env > `.env` > `.env.example`. Nothing repeats the versions: `docker-compose.yml` uses `${VAR:?...}` with no fallback, the Dockerfile has no `LMOD_VERSION`/`SPACK_VERSION` defaults (it fails fast if they are missing), and `test.yml` builds its matrix from `SUPPORTED_VERSIONS` while `test.yml`/`publish.yml` read the other versions from `.env.example`.
 
 ## Architecture
 
@@ -43,7 +43,7 @@ There is no single-test runner: the `test_*.sh` scripts are monolithic bash suit
 
 ## Adding or bumping a Slurm version
 
-The version appears in several places that must stay in sync: `SLURM_VERSION` and `SUPPORTED_VERSIONS` in `.env.example` (the source of truth), `SUPPORTED_VERSIONS` in the `Makefile`, the `${SLURM_VERSION:-...}` defaults in `docker-compose.yml`, the matrix in `.github/workflows/test.yml` (plus `publish.yml`), a new `config/<major.minor>/slurm.conf`, the Dockerfile fallback to `26.05`, and README version mentions.
+Edit `SLURM_VERSION` and `SUPPORTED_VERSIONS` in `.env.example`; for a new minor release also add `config/<major.minor>/slurm.conf` (the Dockerfile falls back to the highest-numbered config directory for unknown versions). Everything else reads `.env.example`. README prose only points at that file, apart from illustrative examples.
 
 ## CI
 

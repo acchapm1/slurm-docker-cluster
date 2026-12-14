@@ -5,8 +5,10 @@
 
 ARG SLURM_VERSION
 ARG GOSU_VERSION=1.19
-ARG LMOD_VERSION=9.1.2
-ARG SPACK_VERSION=v1.1.1
+# LMOD_VERSION and SPACK_VERSION have no default here: .env.example is the single
+# source (docker compose and the CI workflows pass them as build args).
+ARG LMOD_VERSION
+ARG SPACK_VERSION
 # BUILDER_BASE and RUNTIME_BASE overridden when GPU_ENABLE=true is set in .env
 ARG BUILDER_BASE=rockylinux/rockylinux:9
 ARG RUNTIME_BASE=rockylinux/rockylinux:9
@@ -126,6 +128,7 @@ RUN set -ex \
 FROM rockylinux/rockylinux:9 AS lmod-builder
 
 ARG LMOD_VERSION
+RUN test -n "${LMOD_VERSION}" || { echo 'LMOD_VERSION build arg is required (see .env.example)' >&2; exit 1; }
 
 RUN set -ex \
     && dnf -y install dnf-plugins-core epel-release \
@@ -160,6 +163,7 @@ RUN set -ex \
 FROM rockylinux/rockylinux:9 AS spack-builder
 
 ARG SPACK_VERSION
+RUN test -n "${SPACK_VERSION}" || { echo 'SPACK_VERSION build arg is required (see .env.example)' >&2; exit 1; }
 
 RUN dnf -y install git gcc && dnf clean all
 
@@ -321,8 +325,9 @@ RUN set -ex \
          echo "Using version-specific config for ${MAJOR_MINOR}"; \
          cp /tmp/slurm-config/${MAJOR_MINOR}/slurm.conf /etc/slurm/slurm.conf; \
        else \
-         echo "No version-specific config found for ${MAJOR_MINOR}, using latest (26.05)"; \
-         cp /tmp/slurm-config/26.05/slurm.conf /etc/slurm/slurm.conf; \
+         LATEST=$(ls /tmp/slurm-config | grep -E '^[0-9]+\.[0-9]+$' | sort -V | tail -1); \
+         echo "No version-specific config found for ${MAJOR_MINOR}, using latest (${LATEST})"; \
+         cp /tmp/slurm-config/${LATEST}/slurm.conf /etc/slurm/slurm.conf; \
        fi \
     && cp /tmp/slurm-config/common/slurmdbd.conf /etc/slurm/slurmdbd.conf \
     && cp /tmp/slurm-config/common/job_submit.lua /etc/slurm/job_submit.lua \
