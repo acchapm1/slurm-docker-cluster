@@ -203,19 +203,34 @@ build-all:
   docker images | grep slurm-docker-cluster
 
 # Test one version: set it, clean, start, test, clean (usage: just test-version 25.11.8)
+# The cluster is torn down on exit even if a step fails; on failure the last
+# 100 log lines are printed first so the cause is not lost with the containers.
 test-version ver: (_check-version ver)
-  @printf '========================================\nTesting Slurm %s\n========================================\n' "{{ver}}"
-  @just _write-version {{ver}}
-  @just clean
-  @echo "Starting cluster with Slurm {{ver}}..."
+  #!/usr/bin/env bash
+  set -euo pipefail
+  printf '========================================\nTesting Slurm %s\n========================================\n' "{{ver}}"
+  just _write-version {{ver}}
+  just clean
+  cleanup() {
+    status=$?
+    trap - EXIT
+    if [ "$status" -ne 0 ]; then
+      echo "✗ Slurm {{ver}} failed (exit $status). Last 100 log lines:" >&2
+      {{compose}} logs --no-color --tail 100 >&2 || true
+    fi
+    echo "Cleaning up..."
+    just clean >/dev/null 2>&1 || true
+    exit "$status"
+  }
+  trap cleanup EXIT
+  echo "Starting cluster with Slurm {{ver}}..."
   {{compose}} up -d
-  @echo "Waiting for {{cpu_workers}} CPU node(s) to register..."
-  @just _wait-nodes "$(seq -f 'c%g' 1 {{cpu_workers}})"
-  @echo "Running test suite..."
+  echo "Waiting for {{cpu_workers}} CPU node(s) to register..."
+  just _wait-nodes "$(seq -f 'c%g' 1 {{cpu_workers}})"
+  echo "Running test suite..."
   ./test_cluster.sh
-  @echo ""
-  @echo "✓ Slurm {{ver}} tests completed"
-  @just clean
+  echo ""
+  echo "✓ Slurm {{ver}} tests completed"
 
 # Run the test suite against all supported versions
 test-all:
