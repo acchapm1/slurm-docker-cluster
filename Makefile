@@ -247,20 +247,37 @@ test-version:  ## Test a specific version (usage: make test-version VER=25.11.8)
 		echo "Supported versions: $(SUPPORTED_VERSIONS)"; \
 		exit 1; \
 	fi
-	@echo "========================================"; \
+	@set -e; \
+	echo "========================================"; \
 	echo "Testing Slurm $(VER)"; \
 	echo "========================================"; \
-	echo "SLURM_VERSION=$(VER)" > .env
-	@$(MAKE) clean
-	@echo "Starting cluster with Slurm $(VER)..."
-	@docker compose up -d
-	@echo "Waiting for services to start and auto-register..."
-	@sleep 20
-	@echo "Running test suite..."
-	@./test_cluster.sh
-	@echo ""
-	@echo "✓ Slurm $(VER) tests completed"
-	@$(MAKE) clean
+	[ -f .env ] || cp .env.example .env; \
+	if grep -q '^SLURM_VERSION=' .env; then \
+		sed -i.bak 's/^SLURM_VERSION=.*/SLURM_VERSION=$(VER)/' .env && rm -f .env.bak; \
+	else \
+		echo "SLURM_VERSION=$(VER)" >> .env; \
+	fi; \
+	export COMPOSE_ENV_FILES=.env.example,.env; \
+	$(MAKE) clean; \
+	cleanup() { \
+		status=$$?; trap - EXIT; \
+		if [ "$$status" -ne 0 ]; then \
+			echo "✗ Slurm $(VER) failed (exit $$status). Last 100 log lines:" >&2; \
+			docker compose logs --no-color --tail 100 >&2 || true; \
+		fi; \
+		echo "Cleaning up..."; \
+		$(MAKE) clean >/dev/null 2>&1 || true; \
+		exit $$status; \
+	}; \
+	trap cleanup EXIT; \
+	echo "Starting cluster with Slurm $(VER)..."; \
+	docker compose up -d; \
+	echo "Waiting for services to start and auto-register..."; \
+	sleep 20; \
+	echo "Running test suite..."; \
+	./test_cluster.sh; \
+	echo ""; \
+	echo "✓ Slurm $(VER) tests completed"
 
 test-all:  ## Run test suite against all supported versions
 	@echo "Testing all supported Slurm versions..."
