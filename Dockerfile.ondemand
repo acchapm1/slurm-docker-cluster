@@ -4,7 +4,7 @@
 # Usage: docker compose --profile ondemand up -d
 # Access: http://localhost:8080 (login: ood@localhost / password)
 
-# Default must match SLURM_VERSION in .env.example / docker-compose.yml
+# SLURM_VERSION is passed by docker compose (default lives in .env.example)
 ARG SLURM_VERSION
 ARG RUNTIME_BASE=rockylinux/rockylinux:9
 

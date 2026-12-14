@@ -23,6 +23,8 @@ jobs:
         id: config
         run: |
           echo "slurm_version=$(grep '^SLURM_VERSION=' .env.example | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          echo "lmod_version=$(grep '^LMOD_VERSION=' .env.example | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          echo "spack_version=$(grep '^SPACK_VERSION=' .env.example | cut -d= -f2)" >> "$GITHUB_OUTPUT"
           echo "builder_base=$(grep '#BUILDER_BASE=.*nvidia' .env.example | sed 's/^#//' | cut -d= -f2)" >> "$GITHUB_OUTPUT"
           echo "runtime_base=$(grep '#RUNTIME_BASE=.*nvidia' .env.example | sed 's/^#//' | cut -d= -f2)" >> "$GITHUB_OUTPUT"
 
@@ -43,6 +45,8 @@ jobs:
           push: true
           build-args: |
             SLURM_VERSION=${{ steps.config.outputs.slurm_version }}
+            LMOD_VERSION=${{ steps.config.outputs.lmod_version }}
+            SPACK_VERSION=${{ steps.config.outputs.spack_version }}
             GPU_ENABLE=${{ matrix.gpu_enable }}
             BUILDER_BASE=${{ matrix.variant == 'gpu' && steps.config.outputs.builder_base || 'rockylinux/rockylinux:9' }}
             RUNTIME_BASE=${{ matrix.variant == 'gpu' && steps.config.outputs.runtime_base || 'rockylinux/rockylinux:9' }}

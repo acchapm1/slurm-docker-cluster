@@ -12,8 +12,11 @@ set dotenv-load := true
 # All defaults live in .env.example (the one file to edit). A local .env only
 # holds overrides, and a shell variable beats both: SLURM_VERSION=25.11.8 just build
 #
-# Compose reads .env.example first, then .env on top, so no default is repeated here.
-compose := "docker compose --env-file .env.example " + (if path_exists(".env") == "true" { "--env-file .env " } else { "" })
+# COMPOSE_ENV_FILES makes Compose read .env.example first, then .env on top. It is
+# exported so every `docker compose` call, including the bare ones inside the
+# test_*.sh scripts, uses the same defaults and project name.
+export COMPOSE_ENV_FILES := ".env.example" + (if path_exists(".env") == "true" { ",.env" } else { "" })
+compose := "docker compose"
 
 # Versions covered by build-all / test-all (SUPPORTED_VERSIONS in .env.example, comma-separated)
 supported_versions := `grep '^SUPPORTED_VERSIONS=' .env.example | cut -d= -f2 | tr , ' '`
